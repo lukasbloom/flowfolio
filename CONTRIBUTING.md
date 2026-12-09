@@ -18,8 +18,8 @@ This is a monorepo with three top-level apps:
 - `frontend/` — Next.js 16 (App Router) + React 19 + Tailwind + shadcn/ui + ECharts.
 - `landing/` — the standalone static marketing site (built and deployed on its own).
 
-See `CLAUDE.md` for the full architecture, the stack rationale, and the price/FX
-data-source notes.
+See `CLAUDE.md` for the stack, the price/FX data-source notes, and the full
+local-development workflow.
 
 ## Local development
 
@@ -28,12 +28,12 @@ The stack runs in Docker Compose. The compose layout has two faces:
 - `compose.yml` is the single-image distribution artifact (FastAPI + Next.js +
   Caddy + backup in one supervised container). This is what a self-hoster runs.
 - `compose.multi.yml` is the multi-service base (api + web + caddy + backup) that
-  the dev and test overlays target.
+  the dev overlay targets.
 
 For day-to-day work use the hot-reload dev overlay against the multi-service base:
 
 ```bash
-docker compose -f compose.multi.yml -f compose.dev.yml up -d   # http://localhost:8080/
+docker compose -f compose.multi.yml -f compose.dev.yml up -d   # http://localhost:8083/
 ```
 
 - Frontend runs `next dev` against the bind-mounted `./frontend` (HMR ~1s).
@@ -41,9 +41,10 @@ docker compose -f compose.multi.yml -f compose.dev.yml up -d   # http://localhos
 - The first `up` runs `npm install` inside the web container (~30s on a cold
   `web_node_modules` volume). Later boots start in seconds.
 
-Always pair the dev (or test) overlay with `compose.multi.yml`, never with the
-single-image `compose.yml`. Overlaying a dev/test file onto `compose.yml`
-silently drops the caddy and backup services.
+Always pair the dev overlay with `compose.multi.yml`, never with the
+single-image `compose.yml`. The test overlay is the other way round:
+`compose.test.yml` goes on top of `compose.yml`, so the snapshot suites run
+against the image that ships.
 
 To build and run the production single-image artifact (the pre-ship check):
 
@@ -61,6 +62,7 @@ Backend test suite (runs natively against the local venv, no Docker needed, the
 pytest fixtures build a fresh schema per test):
 
 ```bash
+cd backend && uv sync --extra dev   # once: pytest, ruff and mypy live in the dev extra
 cd backend && uv run python -m pytest
 ```
 
@@ -77,8 +79,9 @@ stack seeded from the deterministic golden fixture (frozen clock, zero real
 data). Regenerate the fixture, then run the suite:
 
 ```bash
+docker compose -f compose.yml -f compose.test.yml up -d --build   # test stack on :8091
 cd frontend && npm run test:e2e:regen-db   # rebuild tests/fixtures/golden.sqlite
-cd frontend && npm run test:e2e            # full Playwright run
+cd frontend && npm run test:e2e            # full Playwright run (also needs the dev stack on :8083)
 cd frontend && npm run test:e2e:snapshots  # visual snapshot project only
 ```
 
@@ -89,7 +92,7 @@ touches a real database.
 
 The landing-page and README screenshots are produced from the same golden seed
 via a dedicated Playwright project, so they stay reproducible and never go stale
-against a moving "now". With the isolated test stack running on `:8081`:
+against a moving "now". With the isolated test stack running on `:8091`:
 
 ```bash
 cd frontend && npm run test:e2e:screenshots   # marketing-chromium project
